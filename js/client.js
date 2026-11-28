@@ -21,7 +21,7 @@ export class GameClient {
     this.particles = []; this.texts = []; this.flash = 0; this.flashCol = '#fff'; this.shake = 0;
     this.cam = { x: 0, y: 0, init: false }; this.camSnap = null; this.spec = null;
     this.ping = 0; this.sentAt = 0; this.pingAt = 0;
-    this.cnt = { pc: 0, rc: 0, wc: 0, sc: 0 }; this.lastSend = { mx: 9, my: 9, a: 0, t: 0 };
+    this.cnt = { pc: 0, rc: 0, wc: 0, sc: 0 }; this.lastSend = { mx: 9, my: 9, a: 0, u: 0, t: 0 };
     this.result = null; this.time = 0; this.hurtFlash = 0; this.lastHp = 100;
   }
 
@@ -65,7 +65,7 @@ export class GameClient {
       if (!p) { p = { id, x, y, tx: x, ty: y, anim: 0, moving: false, fx, fy }; this.players.set(id, p); }
       p.tx = x; p.ty = y; p.fx = fx; p.fy = fy; p.hp = hp; p.wk = wk; p.fl = fl;
       if (id === this.id) {
-        me.ax = x; me.ay = y; me.fx = fx; me.fy = fy;
+        me.ax = x; me.ay = y; if (!me.moving) { me.fx = fx; me.fy = fy; }
         const err = Math.hypot(me.x - x, me.y - y);
         if (!me.init || err > 36) { me.x = x; me.y = y; me.init = true; me.snapped = true; this.cam.init = false; }
         else if (!me.moving || err > 10) { me.x += (x - me.x) * (me.moving ? 0.3 : 0.5); me.y += (y - me.y) * (me.moving ? 0.3 : 0.5); }
@@ -107,6 +107,12 @@ export class GameClient {
     }
   }
 
+  /** Une caisse est-elle à portée d'ouverture ? */
+  nearCrate() {
+    for (const c of this.crates) { const dx = c[1] - this.me.x, dy = c[2] - this.me.y; if (dx * dx + dy * dy < 15 * 15) return c; }
+    return null;
+  }
+
   /** Appelé à chaque frame. inp = {mx,my,a} ; renvoie rien. */
   update(dt, inp) {
     this.time += dt;
@@ -115,11 +121,13 @@ export class GameClient {
     if (this.world && me.init) {
       // prédiction locale
       me.moving = false;
-      const canMove = me.al && this.phase !== 1 && this.phase !== 3;
+      const opening = !!inp.u && this.nearCrate();
+      const canMove = me.al && this.phase !== 1 && this.phase !== 3 && !opening;
       if (canMove && (inp.mx || inp.my)) {
         const l = Math.hypot(inp.mx, inp.my); const sp = CFG.SPEED * (me.sl ? 0.6 : 1) * Math.min(1, l);
         const [nx, ny] = this.world.move(me.x, me.y, (inp.mx / l) * sp * dt, (inp.my / l) * sp * dt, CFG.PL_R);
         me.moving = Math.abs(nx - me.x) + Math.abs(ny - me.y) > 0.01;
+        if (l > 0.2) { me.fx = inp.mx / l; me.fy = inp.my / l; }
         me.x = nx; me.y = ny;
       }
       const mp = this.players.get(this.id);
@@ -145,6 +153,7 @@ export class GameClient {
     let tx = me.x, ty = me.y;
     if (!me.al && this.camSnap) { tx = this.camSnap[0]; ty = this.camSnap[1]; const sp = this.players.get(this.spec); if (sp) { tx = sp.x; ty = sp.y; } }
     if (!this.cam.init) { this.cam.x = tx; this.cam.y = ty; this.cam.init = true; }
+    else if (me.al) { this.cam.x = tx; this.cam.y = ty; }
     else { const kc = 1 - Math.exp(-dt * 10); this.cam.x += (tx - this.cam.x) * kc; this.cam.y += (ty - this.cam.y) * kc; }
     // effets
     for (let i = this.particles.length - 1; i >= 0; i--) { const p = this.particles[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt; if (p.life <= 0) this.particles.splice(i, 1); }
@@ -154,12 +163,12 @@ export class GameClient {
     // envoi des entrées (~20 Hz, ou sur changement)
     if (this.started) {
       const now = performance.now(); const ls = this.lastSend;
-      const mx = Math.round(inp.mx * 100) / 100, my = Math.round(inp.my * 100) / 100, a = inp.a ? 1 : 0;
-      const changed = mx !== ls.mx || my !== ls.my || a !== ls.a || inp.pc !== this.cnt.pc || inp.rc !== this.cnt.rc || inp.wc !== this.cnt.wc || inp.sc !== this.cnt.sc;
+      const mx = Math.round(inp.mx * 100) / 100, my = Math.round(inp.my * 100) / 100, a = inp.a ? 1 : 0, u = inp.u ? 1 : 0;
+      const changed = mx !== ls.mx || my !== ls.my || a !== ls.a || u !== ls.u || inp.pc !== this.cnt.pc || inp.rc !== this.cnt.rc || inp.wc !== this.cnt.wc || inp.sc !== this.cnt.sc;
       if ((changed && now - ls.t >= 45) || now - ls.t >= 250) {
-        this.send({ t: 'in', mx, my, a, pc: inp.pc, rc: inp.rc, wc: inp.wc, sc: inp.sc });
+        this.send({ t: 'in', mx, my, a, u, pc: inp.pc, rc: inp.rc, wc: inp.wc, sc: inp.sc });
         Object.assign(this.cnt, { pc: inp.pc, rc: inp.rc, wc: inp.wc, sc: inp.sc });
-        ls.mx = mx; ls.my = my; ls.a = a; ls.t = now;
+        ls.mx = mx; ls.my = my; ls.a = a; ls.u = u; ls.t = now;
       }
     }
     const nowp = performance.now();

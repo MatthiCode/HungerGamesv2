@@ -97,6 +97,12 @@ export class UI {
     const cd = Math.round((me.cd || 0) * 20); set('cd', cd, v => { $('cd-ring').firstElementChild.style.strokeDashoffset = 100.5 * (1 - v / 20); });
     set('al', cl.aliveCount, v => { $('alive').textContent = '👥 ' + v + '/' + cl.names.size; });
 
+    // bouton « Ouvrir » (visible à côté d'une caisse) + progression
+    const nc = !!cl.nearCrate() && me.al;
+    set('nc', nc, v => $('btn-use').classList.toggle('hidden', !v));
+    const pr = cl.nearCrate() ? Math.round((cl.nearCrate()[4] || 0) * 40) : 0;
+    set('prog', pr, v => { $('use-ring').firstElementChild.style.strokeDashoffset = 100.5 * (1 - v / 40); });
+
     // phase + minuteur
     const ph = cl.phase; let lbl = '', timer = '', urgent = false;
     if (ph === 0) { lbl = 'TÉLÉPORTATION DANS'; const s = Math.ceil(cl.tl); timer = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); urgent = s <= 10; }

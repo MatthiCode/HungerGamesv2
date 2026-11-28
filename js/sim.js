@@ -16,6 +16,7 @@ const LOOT = [
 ];
 const ITEM_LABEL = { sword: 'EPEE', spear: 'LANCE', bow: 'ARC', arw: 'FLECHES', ar1: 'ARMURE CUIR', ar2: 'ARMURE FER', mask: 'MASQUE', pot: 'SOIN', rep: 'REPULSIF' };
 const SPIDER_R = 3;
+const REACH = 15; // distance max pour ouvrir une caisse
 const PH = { loot: 0, tp: 1, arena: 2, over: 3 };
 
 const ang = (x, y) => Math.atan2(y, x);
@@ -48,7 +49,7 @@ export class Sim {
         weps: ['fist'], cur: 0, armor: 0, mask: 0, arrows: 0, pot: 0, rep: 0, repelT: 0,
         atkCd: 0, swing: 0, hideCd: 0, hidden: false, inv: 0, slow: 0, flash: 0, cough: 0,
         kills: 0, place: 0, inp: { mx: 0, my: 0, a: 0 }, seen: { pc: 0, rc: 0, wc: 0, sc: 0 },
-        lastIn: 0, evq: [], spec: null, camx: isl.px, camy: isl.py,
+        openId: null, openT: 0, lastIn: 0, evq: [], spec: null, camx: isl.px, camy: isl.py,
       });
     });
     this.populateIslands();
@@ -88,7 +89,7 @@ export class Sim {
       const dc = Math.hypot(x - reg.px, y - reg.py);
       if (dc < reg.clear * S + 8 && region !== 0) continue;
       if (placed.some(c => Math.hypot(c.x - x, c.y - y) < minDistTiles * S)) continue;
-      const c = { id: this.nid++, x, y, loot: [loots[placed.length] || this.rollLoot()], rare: false };
+      const c = { id: this.nid++, x, y, loot: [loots[placed.length] || this.rollLoot()], rare: false, time: CFG.OPEN_TIME, prog: 0 };
       placed.push(c); this.crates.push(c);
     }
   }
@@ -96,11 +97,11 @@ export class Sim {
     const weaponK = () => this.pick(['sword', 'spear', 'bow']);
     this.w.islands.forEach((_, i) => {
       const forced = [{ k: weaponK() }, { k: 'ar1' }, { k: 'mask' }, { k: 'pot' }, { k: 'rep' }];
-      this.placeCrates(i + 1, 11, 2.8, forced);
+      this.placeCrates(i + 1, 13, 3.2, forced);
     });
     // Arène : caisses réparties (les plus riches sont au centre)
     const forcedA = [{ k: 'ar2' }, { k: 'spear' }, { k: 'bow' }, { k: 'mask' }, { k: 'sword' }, { k: 'pot' }];
-    this.placeCrates(0, 16, 6, forcedA);
+    this.placeCrates(0, 22, 6, forcedA);
   }
 
   giveItem(p, it) {
@@ -137,14 +138,14 @@ export class Sim {
     if (p.pot) loot.push({ k: 'pot', n: p.pot });
     if (p.arrows) loot.push({ k: 'arw', n: p.arrows });
     if (!loot.length) return;
-    this.crates.push({ id: this.nid++, x: p.x, y: p.y, loot, rare: false, bag: true });
+    this.crates.push({ id: this.nid++, x: p.x, y: p.y, loot, rare: false, bag: true, time: CFG.OPEN_TIME / 2, prog: 0 });
   }
 
   // ---------- Dégâts ----------
   hurt(t, dmg, srcId, kind, quiet) {
     if (!t.alive || t.inv > 0) return;
     if (kind !== 'gas' && kind !== 'tide') dmg *= 1 - ARMOR_RED[t.armor];
-    t.hp -= dmg; t.flash = 0.18;
+    t.hp -= dmg; t.flash = 0.18; t.openT = 0; t.openId = null;
     if (!quiet) this.emit(['hit', t.x, t.y, kind], t.x, t.y);
     if (t.hp <= 0) this.kill(t, srcId, kind);
   }
@@ -179,7 +180,7 @@ export class Sim {
     let mx = +m.mx || 0, my = +m.my || 0;
     const l = Math.hypot(mx, my);
     if (l > 1) { mx /= l; my /= l; }
-    p.inp.mx = mx; p.inp.my = my; p.inp.a = m.a ? 1 : 0;
+    p.inp.mx = mx; p.inp.my = my; p.inp.a = m.a ? 1 : 0; p.inp.u = m.u ? 1 : 0;
     p.inp.pc = m.pc | 0; p.inp.rc = m.rc | 0; p.inp.wc = m.wc | 0; p.inp.sc = m.sc | 0;
   }
 
@@ -204,6 +205,7 @@ export class Sim {
       this.overT += dt;
     }
 
+    for (const c of this.crates) c.prog = 0;
     for (const p of this.players.values()) this.updatePlayer(p, dt);
     if (this.phase === 'arena' || this.phase === 'over') {
       this.updateSpiders(dt);
@@ -249,7 +251,7 @@ export class Sim {
     if (this.t > start) {
       if (!this.tideAnnounced) { this.tideAnnounced = true; this.banner('tide', '🌊 LA MARÉE MONTE ! Reste au centre de l\'île'); this.emit(['sfx', 'tide']); }
       const minR = this.t > 260 ? 24 : 56;
-      this.zoneR = Math.max(minR, this.zoneR - 2.7 * dt);
+      this.zoneR = Math.max(minR, this.zoneR - 3.1 * dt);
     }
     for (const p of this.players.values()) {
       if (!p.alive) continue;
@@ -268,13 +270,13 @@ export class Sim {
       if (p.inp.sc !== p.seen.sc) { p.seen.sc = p.inp.sc; const al = this.alive(); if (al.length) { const i = al.findIndex(q => q.id === p.spec); p.spec = al[(i + 1) % al.length].id; } }
       return;
     }
-    if (this.tick - p.lastIn > CFG.TICK * 2) { p.inp.mx = 0; p.inp.my = 0; p.inp.a = 0; }
+    if (this.tick - p.lastIn > CFG.TICK * 2) { p.inp.mx = 0; p.inp.my = 0; p.inp.a = 0; p.inp.u = 0; }
     p.atkCd = Math.max(0, p.atkCd - dt); p.swing = Math.max(0, p.swing - dt);
     p.hideCd = Math.max(0, p.hideCd - dt); p.inv = Math.max(0, p.inv - dt);
     p.slow = Math.max(0, p.slow - dt); p.flash = Math.max(0, p.flash - dt); p.repelT = Math.max(0, p.repelT - dt);
 
     // mouvement
-    const frozen = this.phase === 'tp' || this.phase === 'over';
+    const frozen = this.phase === 'tp' || this.phase === 'over' || p.openId !== null;
     const { mx, my } = p.inp;
     if (!frozen && (mx || my)) {
       const sp = CFG.SPEED * (p.slow > 0 ? 0.6 : 1) * Math.min(1, Math.hypot(mx, my));
@@ -284,11 +286,14 @@ export class Sim {
     }
     p.hidden = this.w.isBush(p.x, p.y) && p.hideCd <= 0;
 
-    // ramassage
-    for (let i = this.crates.length - 1; i >= 0; i--) {
-      const c = this.crates[i];
-      if ((c.x - p.x) ** 2 + (c.y - p.y) ** 2 < 11 * 11) { this.openCrate(p, c); }
-    }
+    // ouverture des caisses : maintenir le bouton ~3 s à côté (le joueur est immobilisé et vulnérable)
+    let near = null, nd = 1e9;
+    for (const c of this.crates) { const d2 = (c.x - p.x) ** 2 + (c.y - p.y) ** 2; if (d2 < REACH * REACH && d2 < nd) { nd = d2; near = c; } }
+    if (near && p.inp.u && this.phase !== 'tp' && this.phase !== 'over') {
+      if (p.openId !== near.id) { p.openId = near.id; p.openT = 0; }
+      p.openT += dt; near.prog = Math.max(near.prog, Math.min(1, p.openT / near.time));
+      if (p.openT >= near.time) { this.openCrate(p, near); p.openId = null; p.openT = 0; p.inp.u = 0; }
+    } else { p.openId = null; p.openT = 0; }
 
     // objets
     if (p.inp.pc !== p.seen.pc) {
@@ -527,7 +532,7 @@ export class Sim {
         h.warn -= dt;
         if (h.warn <= 0) {
           const wk = this.pick(['sword', 'spear', 'bow']);
-          this.crates.push({ id: this.nid++, x: h.x, y: h.y, rare: true, loot: [{ k: 'ar2' }, { k: wk }, { k: 'pot', n: 2 }, { k: 'mask' }] });
+          this.crates.push({ id: this.nid++, x: h.x, y: h.y, rare: true, time: CFG.OPEN_TIME, prog: 0, loot: [{ k: 'ar2' }, { k: wk }, { k: 'pot', n: 2 }, { k: 'mask' }] });
           this.banner('drop', '📦 Le ravitaillement est tombé !');
           this.emit(['sfx', 'pick', h.x, h.y], h.x, h.y);
           this.hazards.splice(i, 1);
@@ -576,7 +581,7 @@ export class Sim {
     const sp = [];
     for (const s of this.spiders) if (near(s.x, s.y)) sp.push([s.id, r1(s.x), r1(s.y), Math.round(s.hp), s.em > 0 ? Math.round(s.em * 10) / 10 : 0, s.flash > 0 ? 1 : 0]);
     const cr = [];
-    for (const c of this.crates) if (near(c.x, c.y)) cr.push([c.id, Math.round(c.x), Math.round(c.y), c.rare ? 2 : c.bag ? 1 : 0]);
+    for (const c of this.crates) if (near(c.x, c.y)) cr.push([c.id, Math.round(c.x), Math.round(c.y), c.rare ? 2 : c.bag ? 1 : 0, Math.round(c.prog * 100) / 100]);
     const hz = [];
     for (const h of this.hazards) if (near(h.x, h.y) || h.r > 0 && near(h.x, h.y)) {
       if (h.k === 0) hz.push([h.id, 0, r1(h.x), r1(h.y), Math.round(h.r), Math.round(h.warn * 10) / 10, Math.round(h.life * 10) / 10]);

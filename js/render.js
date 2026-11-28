@@ -4,6 +4,7 @@ import { CFG, PLAYER_COLORS } from './config.js';
 import { T, hash } from './world.js';
 
 const TS = CFG.TILE;
+const MM = 44; // demi-largeur (cases) de la mini-carte
 
 // ---------- Police pixel 3x5 ----------
 const FONT_SRC = {
@@ -20,12 +21,17 @@ const FONT_SRC = {
 const FONT = {};
 for (const k in FONT_SRC) FONT[k] = FONT_SRC[k];
 
+// Quantification des positions sur la grille de pixels RÉELS de l'écran (mouvement fluide, pixels nets)
+let QS = 1;
+export function setScale(v) { QS = v; }
+const q = (v) => Math.round(v * QS) / QS;
+
 export function textWidth(s) { return s.length * 4 - 1; }
 export function drawText(ctx, s, x, y, col = '#fff', align = 'left', shadow = '#000') {
   s = String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   if (align === 'center') x -= Math.floor(textWidth(s) / 2);
   else if (align === 'right') x -= textWidth(s);
-  x = Math.round(x); y = Math.round(y);
+  x = q(x); y = q(y);
   for (let pass = shadow ? 0 : 1; pass < 2; pass++) {
     ctx.fillStyle = pass === 0 ? shadow : col;
     const ox = pass === 0 ? 1 : 0, oy = pass === 0 ? 1 : 0;
@@ -214,20 +220,22 @@ export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.g.imageSmoothingEnabled = false;
     this.vw = 200; this.vh = 150; this.dpr = 1;
-    makeTiles(); makeIcons();
+    this.S = 2; makeTiles(); makeIcons();
     this.spiderSprites = makeSpiderSprites(); this.crates = makeCrates();
     this.mini = null; this.miniWorld = null;
     this.resize();
   }
 
-  /** Taille virtuelle : ~11 cases sur le petit côté de l'écran. */
+  /** Canvas = pixels CSS de l'écran ; chaque « pixel d'art » = S pixels CSS (entier => bords nets).
+   *  La caméra et les sprites sont placés au pixel d'écran près => déplacement fluide. */
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const short = Math.min(w, h), long = Math.max(w, h);
-    const vs = 176, vl = Math.min(420, Math.round(vs * long / short));
-    if (w >= h) { this.vw = vl; this.vh = vs; } else { this.vw = vs; this.vh = vl; }
-    this.cv.width = this.vw; this.cv.height = this.vh;
-    this.g.imageSmoothingEnabled = false;
+    const S = Math.max(2, Math.round(Math.min(w, h) / 190));
+    this.S = S; setScale(S);
+    this.cv.width = w; this.cv.height = h;
+    this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
+    this.vw = w / S; this.vh = h / S;
+    this.g.imageSmoothingEnabled = false; this._vig = null;
   }
 
   waterFrame(t) { return Math.floor(t * 1.6) & 1; }
@@ -264,12 +272,13 @@ export class Renderer {
     const g = this.g; const a = world.arena;
     const cx = a.px + Math.cos(t * 0.12) * 150, cy = a.py + Math.sin(t * 0.09) * 120;
     this.drawWorld(g, world, cx, cy, t, null);
-    g.fillStyle = 'rgba(8,20,40,0.18)'; g.fillRect(0, 0, this.vw, this.vh);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(8,20,40,0.18)'; g.fillRect(0, 0, this.cv.width, this.cv.height);
   }
 
   drawWorld(g, world, camx, camy, t, state) {
-    const ox = Math.round(camx - this.vw / 2), oy = Math.round(camy - this.vh / 2);
-    g.setTransform(1, 0, 0, 1, -ox, -oy);
+    const S = this.S;
+    const ox = camx - this.vw / 2, oy = camy - this.vh / 2;
+    g.setTransform(S, 0, 0, S, -Math.round(ox * S), -Math.round(oy * S));
     const tx0 = Math.floor(ox / TS), ty0 = Math.floor(oy / TS);
     const tx1 = Math.floor((ox + this.vw) / TS), ty1 = Math.floor((oy + this.vh) / TS);
     const wf = this.waterFrame(t);
@@ -305,26 +314,29 @@ export class Renderer {
           g.strokeStyle = (Math.floor(t * 10) & 1) ? '#ff4a3a' : '#ffd0c0'; g.lineWidth = 1;
           this.pixelCircle(g, h[2], h[3], r, g.strokeStyle);
           this.pixelCircle(g, h[2], h[3], r * (1 - p), '#ff4a3a');
-          g.globalAlpha = 0.18 + p * 0.2; disc(g, Math.round(h[2]), Math.round(h[3]), r, '#ff2a1a'); g.globalAlpha = 1;
+          g.globalAlpha = 0.18 + p * 0.2; disc(g, q(h[2]), q(h[3]), r, '#ff2a1a'); g.globalAlpha = 1;
         }
       } else if (h[1] === 2) { // ravitaillement
         const warn = h[5]; const p = Math.max(0, warn / 5);
         this.pixelCircle(g, h[2], h[3], 14, '#7ec8ff');
-        g.globalAlpha = 0.25; disc(g, Math.round(h[2]), Math.round(h[3]), 12, '#7ec8ff'); g.globalAlpha = 1;
+        g.globalAlpha = 0.25; disc(g, q(h[2]), q(h[3]), 12, '#7ec8ff'); g.globalAlpha = 1;
         // parachute qui descend
         const y = h[3] - p * 90 - 8;
-        g.drawImage(this.crates.rare, Math.round(h[2] - 8), Math.round(y));
-        disc(g, Math.round(h[2]), Math.round(y - 8), 7, '#f4f4f8'); rect(g, Math.round(h[2] - 7), Math.round(y - 8), 14, 2, '#d63c3c'); rect(g, Math.round(h[2] - 2), Math.round(y - 14), 4, 6, '#d63c3c');
-        line(g, Math.round(h[2] - 6), Math.round(y - 6), Math.round(h[2] - 3), Math.round(y + 4), '#ddd'); line(g, Math.round(h[2] + 6), Math.round(y - 6), Math.round(h[2] + 3), Math.round(y + 4), '#ddd');
+        g.drawImage(this.crates.rare, q(h[2] - 8), q(y));
+        disc(g, q(h[2]), q(y - 8), 7, '#f4f4f8'); rect(g, q(h[2] - 7), q(y - 8), 14, 2, '#d63c3c'); rect(g, q(h[2] - 2), q(y - 14), 4, 6, '#d63c3c');
+        line(g, q(h[2] - 6), q(y - 6), q(h[2] - 3), q(y + 4), '#ddd'); line(g, q(h[2] + 6), q(y - 6), q(h[2] + 3), q(y + 4), '#ddd');
       }
     }
     // caisses
     for (const c of cl.crates) {
       if (!inView(c[1], c[2])) continue;
       const spr = c[3] === 2 ? this.crates.rare : c[3] === 1 ? this.crates.bag : this.crates.crate;
-      const bob = c[3] === 2 ? Math.round(Math.sin(t * 4) * 1.2) : 0;
-      g.drawImage(spr, Math.round(c[1] - 8), Math.round(c[2] - 10 + bob));
-      if (c[3] === 2 && (Math.floor(t * 6) & 1)) { px(g, Math.round(c[1] + 4), Math.round(c[2] - 10), '#fff'); px(g, Math.round(c[1] - 6), Math.round(c[2] - 4), '#ffe45a'); }
+      const bob = c[3] === 2 ? q(Math.sin(t * 4) * 1.2) : 0;
+      g.drawImage(spr, q(c[1] - 8), q(c[2] - 10 + bob));
+      // progression d'ouverture + flèche indiquant la caisse à portée
+      if (c[4] > 0) { const bx = q(c[1] - 8), by = q(c[2] - 18); rect(g, bx - 1, by - 1, 18, 5, '#000'); rect(g, bx, by, 16, 3, '#4a3a10'); rect(g, bx, by, Math.max(1, Math.round(16 * c[4])), 3, '#ffd34a'); }
+      else if (me.al && (c[1] - me.x) ** 2 + (c[2] - me.y) ** 2 < 15 * 15) { const ay = q(c[2] - 16 + Math.sin(t * 8) * 1.5), ax = q(c[1]); rect(g, ax - 2, ay, 5, 1, '#ffd34a'); rect(g, ax - 1, ay + 1, 3, 1, '#ffd34a'); rect(g, ax, ay + 2, 1, 1, '#ffd34a'); }
+      if (c[3] === 2 && (Math.floor(t * 6) & 1)) { px(g, q(c[1] + 4), q(c[2] - 10), '#fff'); px(g, q(c[1] - 6), q(c[2] - 4), '#ffe45a'); }
     }
 
     // entités triées par y
@@ -342,21 +354,22 @@ export class Renderer {
     // projectiles
     for (const a of cl.projs) {
       const l = Math.hypot(a[2], a[3]) || 1; const dx = a[2] / l, dy = a[3] / l;
-      line(g, Math.round(a[0] - dx * 5), Math.round(a[1] - dy * 5), Math.round(a[0]), Math.round(a[1]), '#e8dcc0');
-      px(g, Math.round(a[0]), Math.round(a[1]), '#fff');
+      line(g, q(a[0] - dx * 5), q(a[1] - dy * 5), q(a[0]), q(a[1]), '#e8dcc0');
+      px(g, q(a[0]), q(a[1]), '#fff');
     }
+    this.drawAim(g, cl, t);
     // fumée toxique
     for (const h of cl.hazards) {
       if (h[1] !== 0 || !inView(h[2], h[3], h[4] + 10)) continue;
       this.drawSmoke(g, h, t);
     }
     // particules
-    for (const p of cl.particles) { g.globalAlpha = Math.min(1, p.life * 3); rect(g, Math.round(p.x), Math.round(p.y), 2, 2, p.col); }
+    for (const p of cl.particles) { g.globalAlpha = Math.min(1, p.life * 3); rect(g, q(p.x), q(p.y), 2, 2, p.col); }
     g.globalAlpha = 1;
     // éclairs
     for (const h of cl.hazards) {
       if (h[1] === 1 && h[5] <= 0) {
-        const f = h[6]; const x = Math.round(h[2]), y = Math.round(h[3]);
+        const f = h[6]; const x = q(h[2]), y = q(h[3]);
         if (f > 0) {
           let cx = x + 4, cy = y - 150;
           g.fillStyle = '#fffbd0';
@@ -378,11 +391,11 @@ export class Renderer {
       if (hid) continue;
       drawText(g, nm, p.x, p.y - 17, p.id === cl.id ? '#fff' : (cl.cols.get(p.id) || '#fff'), 'center');
       // barre de vie des autres
-      if (p.id !== cl.id) { const w = 12; rect(g, Math.round(p.x - 6), Math.round(p.y - 11), w, 2, '#000'); rect(g, Math.round(p.x - 6), Math.round(p.y - 11), Math.max(1, Math.round(w * p.hp / 100)), 1, p.hp > 50 ? '#5fe05f' : p.hp > 25 ? '#f2c230' : '#ff4a3a'); }
+      if (p.id !== cl.id) { const w = 12; rect(g, q(p.x - 6), q(p.y - 11), w, 2, '#000'); rect(g, q(p.x - 6), q(p.y - 11), Math.max(1, Math.round(w * p.hp / 100)), 1, p.hp > 50 ? '#5fe05f' : p.hp > 25 ? '#f2c230' : '#ff4a3a'); }
     }
 
     // ----- Écran (coordonnées écran) -----
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.setTransform(this.S, 0, 0, this.S, 0, 0);
     if (cl.storm) { g.fillStyle = 'rgba(10,14,40,0.28)'; g.fillRect(0, 0, this.vw, this.vh); }
     // zone mortelle : ambiance rouge sur les bords quand on est dehors
     if (cl.phase === 2) {
@@ -399,20 +412,61 @@ export class Renderer {
     this.drawVignette(g);
   }
 
+  /** Aperçu de la trajectoire de l'arc : même logique de visée assistée que le serveur. */
+  drawAim(g, cl, t) {
+    const me = cl.me;
+    if (!me.al || cl.phase !== 2 || me.cur !== 3) return;
+    let fx = me.fx, fy = me.fy; const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
+    const base = Math.atan2(fy, fx);
+    let target = null, td = 1e9;
+    const consider = (e) => {
+      const dx = e.x - me.x, dy = e.y - me.y, d = Math.hypot(dx, dy);
+      if (d >= 154 || d >= td) return;
+      let a = Math.atan2(dy, dx) - base; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
+      if (Math.abs(a) <= 0.7) { target = e; td = d; }
+    };
+    for (const p of cl.players.values()) if (p.id !== cl.id) consider(p);
+    for (const s of cl.spiders.values()) if (!(s.em > 0)) consider(s);
+    let dx = fx, dy = fy;
+    if (target) { const l = Math.hypot(target.x - me.x, target.y - me.y) || 1; dx = (target.x - me.x) / l; dy = (target.y - me.y) / l; }
+    const ox = me.x, oy = me.y - 3;
+    let len = 0;
+    for (let d = 8; d <= 172; d += 3) { if (cl.world.blocked(ox + dx * d, oy + dy * d, 1)) break; len = d; }
+    if (target) len = Math.min(len, td + 2);
+    const has = me.aw > 0;
+    const col = !has ? '#8a8a8a' : target ? '#ff5a4a' : '#ffffff';
+    g.globalAlpha = 0.9; g.fillStyle = col;
+    const march = (t * 24) % 4;
+    for (let d = 10 + march; d <= len; d += 5) {
+      const X = q(ox + dx * d), Y = q(oy + dy * d);
+      g.globalAlpha = 0.95 - 0.4 * (d / 172);
+      g.fillStyle = '#10142a'; g.fillRect(X - 1, Y - 1, 3, 3);
+      g.fillStyle = col; g.fillRect(X, Y, 2, 2) ;
+    }
+    g.fillStyle = col;
+    g.globalAlpha = 0.95;
+    const ex = q(ox + dx * len), ey = q(oy + dy * len);
+    rect(g, ex - 4, ey - 1, 9, 3, '#10142a'); rect(g, ex - 1, ey - 4, 3, 9, '#10142a'); rect(g, ex - 3, ey, 7, 1, col); rect(g, ex, ey - 3, 1, 7, col);
+    if (target) { this.pixelCircle(g, target.x, target.y - 3, 8 + Math.sin(t * 10), '#ff5a4a'); }
+    if (!has) drawText(g, 'PLUS DE FLECHES', ox, oy - 22, '#ff8a7a', 'center');
+    g.globalAlpha = 1;
+  }
+
   drawVignette(g) {
-    if (!this._vig || this._vig.width !== this.vw || this._vig.height !== this.vh) {
-      this._vig = mk(this.vw, this.vh, (c) => {
-        const gr = c.createRadialGradient(this.vw / 2, this.vh / 2, Math.min(this.vw, this.vh) * 0.35, this.vw / 2, this.vh / 2, Math.max(this.vw, this.vh) * 0.75);
+    const W = this.cv.width, H = this.cv.height;
+    if (!this._vig || this._vig.width !== W || this._vig.height !== H) {
+      this._vig = mk(W, H, (c) => {
+        const gr = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
         gr.addColorStop(0, 'rgba(0,0,20,0)'); gr.addColorStop(1, 'rgba(0,0,20,0.5)');
-        c.fillStyle = gr; c.fillRect(0, 0, this.vw, this.vh);
+        c.fillStyle = gr; c.fillRect(0, 0, W, H);
       });
     }
-    g.drawImage(this._vig, 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this._vig, 0, 0);
   }
 
   pixelCircle(g, cx, cy, r, col) {
     g.fillStyle = col; const n = Math.max(16, Math.round(r * 3));
-    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; g.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1); }
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; g.fillRect(q(cx) + Math.round(Math.cos(a) * r), q(cy) + Math.round(Math.sin(a) * r), 1, 1); }
   }
 
   drawSmoke(g, h, t) {
@@ -431,7 +485,7 @@ export class Renderer {
         const a = i * 2.399 + (pass ? 1.7 : 0) + t * (pass ? -0.3 : 0.25);
         const d = Math.sqrt((i + 0.5) / (n * (pass ? 1 : 2))) * R * 0.85;
         const pr = (pass ? 9 : 13) + Math.sin(t * 2 + i) * 2;
-        disc(g, Math.round(x + Math.cos(a) * d), Math.round(y + Math.sin(a) * d + Math.sin(t * 1.5 + i) * 2), Math.round(pr), pass ? '#5a9e2c' : '#7cc23a');
+        disc(g, q(x + Math.cos(a) * d), q(y + Math.sin(a) * d + Math.sin(t * 1.5 + i) * 2), Math.round(pr), pass ? '#5a9e2c' : '#7cc23a');
       }
     }
     g.globalAlpha = 1;
@@ -443,14 +497,14 @@ export class Renderer {
     if (s.em > 0) {
       // sort de terre
       const p = Math.min(1, s.em / 1.2);
-      g.fillStyle = '#3a2a1a'; g.fillRect(Math.round(s.x - 5), Math.round(s.y - 1), 10, 3);
-      g.save(); g.beginPath(); g.rect(Math.round(s.x - 9), Math.round(s.y - 20), 18, 20 + 1); g.clip();
-      g.drawImage(spr, Math.round(s.x - 8), Math.round(s.y - 8 + p * 8)); g.restore();
+      g.fillStyle = '#3a2a1a'; g.fillRect(q(s.x - 5), q(s.y - 1), 10, 3);
+      g.save(); g.beginPath(); g.rect(q(s.x - 9), q(s.y - 20), 18, 20 + 1); g.clip();
+      g.drawImage(spr, q(s.x - 8), q(s.y - 8 + p * 8)); g.restore();
       return;
     }
-    g.globalAlpha = 0.3; rect(g, Math.round(s.x - 5), Math.round(y + 3), 10, 2, '#000'); g.globalAlpha = 1;
-    g.drawImage(spr, Math.round(s.x - 8), Math.round(y - 8 + (s.moving ? Math.sin(s.anim * 2) * 0.5 : 0)));
-    if (s.fl) { g.globalAlpha = 0.6; rect(g, Math.round(s.x - 4), Math.round(y - 4), 8, 7, '#fff'); g.globalAlpha = 1; }
+    g.globalAlpha = 0.3; rect(g, q(s.x - 5), q(y + 3), 10, 2, '#000'); g.globalAlpha = 1;
+    g.drawImage(spr, q(s.x - 8), q(y - 8 + (s.moving ? Math.sin(s.anim * 2) * 0.5 : 0)));
+    if (s.fl) { g.globalAlpha = 0.6; rect(g, q(s.x - 4), q(y - 4), 8, 7, '#fff'); g.globalAlpha = 1; }
   }
 
   drawPlayer(g, cl, p, t) {
@@ -460,7 +514,7 @@ export class Renderer {
     const dir = Math.abs(fx) > Math.abs(fy) ? (fx < 0 ? 'l' : 'r') : (fy < 0 ? 'u' : 'd');
     const frame = p.moving ? (Math.floor(p.anim) % 4 === 1 ? 1 : Math.floor(p.anim) % 4 === 3 ? 2 : 0) : 0;
     let spr = makePlayerSprite(col, dir === 'r' ? 'l' : dir, frame, !!(fl & 8));
-    const x = Math.round(p.x), y = Math.round(p.y);
+    const x = q(p.x), y = q(p.y);
     const hidden = fl & 2;
     // ombre
     g.globalAlpha = 0.3; rect(g, x - 5, y + 4, 10, 3, '#000'); g.globalAlpha = 1;
@@ -474,7 +528,7 @@ export class Renderer {
       const ic = ICONS[wname === 'fist' ? 'fist' : wname];
       let wx = x + fx * 8, wy = y - 2 + fy * 6 + bobY;
       if (swing) { wx = x + fx * 14; wy = y - 2 + fy * 11; }
-      g.save(); g.translate(Math.round(wx), Math.round(wy));
+      g.save(); g.translate(q(wx), q(wy));
       if (dir === 'l') g.scale(-1, 1);
       g.drawImage(ic, -7, -7);
       g.restore();
@@ -488,7 +542,7 @@ export class Renderer {
     if (swing && wname !== 'bow') {
       const base = Math.atan2(fy, fx); const r = wname === 'spear' ? 28 : wname === 'sword' ? 20 : 14;
       g.fillStyle = '#fff'; const arc = wname === 'spear' ? 0.25 : 1.0;
-      for (let i = -6; i <= 6; i++) { const a = base + (i / 6) * arc; g.globalAlpha = 1 - Math.abs(i) / 8; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y - 3 + Math.sin(a) * r), 1, 1); g.fillRect(Math.round(x + Math.cos(a) * (r - 1)), Math.round(y - 3 + Math.sin(a) * (r - 1)), 1, 1); }
+      for (let i = -6; i <= 6; i++) { const a = base + (i / 6) * arc; g.globalAlpha = 1 - Math.abs(i) / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y - 3 + Math.round(Math.sin(a) * r), 1, 1); g.fillRect(x + Math.round(Math.cos(a) * (r - 1)), y - 3 + Math.round(Math.sin(a) * (r - 1)), 1, 1); }
       g.globalAlpha = 1;
     }
     // bouclier d'invulnérabilité
@@ -502,7 +556,7 @@ export class Renderer {
     const world = cl.world; if (!world) return;
     if (this.miniWorld !== world) {
       this.miniWorld = world;
-      const a = world.arena; const R = 38;
+      const a = world.arena; const R = MM;
       this.mini = mk(R * 2, R * 2, g => {
         for (let y = 0; y < R * 2; y++) for (let x = 0; x < R * 2; x++) {
           const t = world.tileAt(Math.floor(a.cx - R + x), Math.floor(a.cy - R + y));
@@ -512,10 +566,10 @@ export class Renderer {
       });
     }
     const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
-    const S = cv.width / (38 * 2);
+    const S = cv.width / (MM * 2);
     g.clearRect(0, 0, cv.width, cv.height);
     g.drawImage(this.mini, 0, 0, cv.width, cv.height);
-    const a = world.arena; const px_ = (wx) => ((wx / TS) - (a.cx - 38)) * S, py_ = (wy) => ((wy / TS) - (a.cy - 38)) * S;
+    const a = world.arena; const px_ = (wx) => ((wx / TS) - (a.cx - MM)) * S, py_ = (wy) => ((wy / TS) - (a.cy - MM)) * S;
     // zone sûre
     g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.arc(px_(a.px), py_(a.py), (cl.zoneR / TS) * S, 0, Math.PI * 2); g.stroke();
     if (cl.phase === 2) { g.fillStyle = 'rgba(30,90,200,0.35)'; g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.arc(px_(a.px), py_(a.py), (cl.zoneR / TS) * S, 0, Math.PI * 2, true); g.fill('evenodd'); }

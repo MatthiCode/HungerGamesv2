@@ -8,7 +8,8 @@ const q = typeof location !== 'undefined' ? new URLSearchParams(location.search)
 export const CFG = {
   TITLE: 'ÎLE ROYALE',
   TILE: 16,
-  MAP: 176,
+  MAP: 208,
+  OPEN_TIME: 3,                                  // secondes à maintenir pour ouvrir une caisse
   MAX_PLAYERS: 8,
   MIN_PLAYERS: q.get('solo') ? 1 : 2,
   LOOT_TIME: Math.max(5, +q.get('loot') || 60), // secondes sur l'île privée

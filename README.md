@@ -20,7 +20,10 @@ Jeu de survie **pixel 2D vu du dessus**, multijoueur (2 à 8 joueurs), jouable d
 |---|---|---|
 | Déplacement | joystick flottant (moitié gauche de l'écran) | ZQSD / WASD / flèches |
 | Attaque | gros bouton rond | Espace |
+| Ouvrir une caisse | **maintenir** le bouton jaune « OUVRIR » 3 s (tu es immobile) | F (maintenu) |
 | Soin / Répulsif / Changer d'arme | boutons ronds | E / R / X |
+
+Avec l'**arc**, un tracé pointillé montre où partira la flèche (il devient rouge et se verrouille sur une cible à portée).
 
 ## Déploiement sur GitHub Pages
 1. Fusionne la branche sur `main` (ou choisis la branche de ton choix).

@@ -35,7 +35,7 @@ function fbm(x, y, s) {
 /** Positions des îles privées (calculées par l'hôte, envoyées aux clients). */
 export function islandPositions(n) {
   const out = [];
-  const c = CFG.MAP / 2, ring = 74;
+  const c = CFG.MAP / 2, ring = 84;
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
     out.push([Math.round((c + Math.cos(a) * ring) * 2) / 2, Math.round((c + Math.sin(a) * ring) * 2) / 2]);
@@ -51,8 +51,8 @@ export class World {
     this.vari = new Uint8Array(W * H);
     this.region = new Int8Array(W * H).fill(-1);
     const cx = W / 2, cy = H / 2;
-    this.arena = { cx, cy, R: 30, clear: 4, px: cx * TS, py: cy * TS, zoneR: 30 * TS };
-    this.islands = isl.map(([x, y]) => ({ cx: x, cy: y, R: 9.5, clear: 3.2, px: x * TS, py: y * TS }));
+    this.arena = { cx, cy, R: 36, clear: 4, px: cx * TS, py: cy * TS, zoneR: 36 * TS };
+    this.islands = isl.map(([x, y]) => ({ cx: x, cy: y, R: 14, clear: 3.5, px: x * TS, py: y * TS }));
     const regions = [this.arena, ...this.islands];
     this.regions = regions;
 

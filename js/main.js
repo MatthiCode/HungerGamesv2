@@ -21,20 +21,10 @@ let mode = 'menu';                                         // menu | lobby | gam
 let menuWorld = null;
 let wakeLock = null;
 
-// ---------- Taille du canvas : pixels « entiers » ----------
-function fitCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  const dw = Math.round(window.innerWidth * dpr), dh = Math.round(window.innerHeight * dpr);
-  const S = Math.max(2, Math.round(Math.min(dw, dh) / 176));
-  renderer.vw = Math.min(480, Math.ceil(dw / S)); renderer.vh = Math.min(480, Math.ceil(dh / S));
-  canvas.width = renderer.vw; canvas.height = renderer.vh; renderer.g.imageSmoothingEnabled = false;
-  const cw = renderer.vw * S / dpr, ch = renderer.vh * S / dpr;
-  canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
-  canvas.style.left = (window.innerWidth - cw) / 2 + 'px'; canvas.style.top = (window.innerHeight - ch) / 2 + 'px';
-}
-fitCanvas();
-window.addEventListener('resize', fitCanvas);
-window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
+// ---------- Taille du canvas (pixels réels de l'écran, voir Renderer.resize) ----------
+renderer.resize();
+window.addEventListener('resize', () => renderer.resize());
+window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 200));
 
 // ---------- Pseudo mémorisé ----------
 const nameEl = $('name');
@@ -61,7 +51,7 @@ function makeClient(send) {
     },
     onStart: () => {
       mode = 'game'; ui.showGame(); input.enabled = true; audio.unlock(); requestWake();
-      ui.hint('🏝️ Ramasse un maximum d\'objets en touchant les caisses !', 6000);
+      ui.hint('🏝️ Approche une caisse et MAINTIENS « OUVRIR » 3 s (tu es immobile pendant ce temps)', 8000);
     },
     onEnd: (result) => { mode = 'end'; input.enabled = false; ui.renderEnd(result, cl.id, role === 'host'); ui.show('end'); releaseWake(); },
     onError: (msg, fatal) => { if (fatal) leave(msg); else ui.toast(msg); },

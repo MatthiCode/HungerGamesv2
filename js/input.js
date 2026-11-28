@@ -1,9 +1,9 @@
 // Contrôles : joystick tactile flottant (moitié gauche), boutons (droite), clavier (bureau).
 export class Input {
   constructor() {
-    this.s = { mx: 0, my: 0, a: 0, pc: 0, rc: 0, wc: 0, sc: 0 };
+    this.s = { mx: 0, my: 0, a: 0, u: 0, pc: 0, rc: 0, wc: 0, sc: 0 };
     this.keys = new Set(); this.joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
-    this.btnA = false; this.enabled = false;
+    this.btnA = false; this.btnU = false; this.enabled = false;
     const $ = (id) => document.getElementById(id);
     this.zone = $('touch'); this.base = $('joy'); this.knob = $('joyk');
     const R = 46;
@@ -35,6 +35,7 @@ export class Input {
       el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
     };
     hold($('btn-atk'), () => { this.btnA = true; }, () => { this.btnA = false; });
+    hold($('btn-use'), () => { this.btnU = true; }, () => { this.btnU = false; });
     hold($('btn-pot'), () => { this.s.pc++; });
     hold($('btn-rep'), () => { this.s.rc++; });
     hold($('btn-wep'), () => { this.s.wc++; });
@@ -49,7 +50,7 @@ export class Input {
       this.keys.add(k); if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => { this.keys.clear(); this.btnA = false; });
+    window.addEventListener('blur', () => { this.keys.clear(); this.btnA = false; this.btnU = false; });
 
     // Empêche le zoom / le défilement iOS
     const stop = (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); };
@@ -72,6 +73,7 @@ export class Input {
     if (l < 0.18) { mx = 0; my = 0; } else if (l < 1) { const k = (l - 0.18) / 0.82; mx = mx / l * Math.min(1, k * 1.15); my = my / l * Math.min(1, k * 1.15); }
     this.s.mx = this.enabled ? mx : 0; this.s.my = this.enabled ? my : 0;
     this.s.a = this.enabled && (this.btnA || has(' ', 'j')) ? 1 : 0;
+    this.s.u = this.enabled && (this.btnU || has('f')) ? 1 : 0;
     return this.s;
   }
 }
