@@ -12,6 +12,7 @@ export class Host {
     this.state = 'lobby';        // lobby | playing | ended
     this.sim = null; this.timer = null; this.acc = 0; this.last = 0; this.snapCount = 0;
     this.roster.set(0, { id: 0, name: localName, col: PLAYER_COLORS[0], conn: null });
+    this.extras = [];
     if (peerApi) peerApi.onConnection((conn) => this.onConn(conn));
   }
 
@@ -106,5 +107,6 @@ export class Host {
     this.broadcast({ t: 'err', m: "L'hôte a quitté la partie", fatal: true });
     for (const r of this.roster.values()) if (r.conn) r.conn.close();
     if (this.peerApi) this.peerApi.close();
+    for (const e of this.extras) try { e.close(); } catch (x) {}
   }
 }

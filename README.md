@@ -31,6 +31,7 @@ Jeu de survie **pixel 2D vu du dessus**, multijoueur (2 à 8 joueurs), jouable d
 - Connexion **pair-à-pair WebRTC** via [PeerJS](https://peerjs.com) (version embarquée dans `vendor/`). Le *code de partie* est l'identifiant PeerJS de l'hôte.
 - Le serveur de mise en relation utilisé est le **cloud public gratuit de PeerJS** ; il ne sert qu'à la poignée de main initiale.
 - L'**hôte** (le créateur) exécute la simulation du jeu (`js/sim.js`) ; les autres envoient leurs commandes et reçoivent l'état à 15 Hz. **Le créateur doit garder l'app ouverte et l'écran allumé** pendant la partie.
+- **Relais automatique** : si la liaison directe est impossible (4G/5G, pare-feu, Wi-Fi invité…), le jeu bascule seul sur un relais public MQTT en WebSocket (`js/relay.js`, brokers publics listés dans `js/config.js`). Aucune action requise. Les messages de jeu (pseudos, positions) transitent alors par ce broker public.
 - Certains réseaux 4G/5G ou Wi-Fi d'entreprise bloquent le P2P direct : un relais TURN public « best effort » est configuré dans `js/config.js`. Pour un usage fiable, mets ton propre serveur TURN et/ou ton propre serveur PeerJS (`?peerHost=mon.serveur&peerPort=443&peerSecure=1`).
 
 ## Développement local

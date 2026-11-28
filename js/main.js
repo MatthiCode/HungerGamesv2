@@ -1,9 +1,10 @@
 // Point d'entrée : écrans, création / jonction de partie, boucle de rendu.
-import { CFG, URL_JOIN } from './config.js';
+import { CFG, URL_JOIN, NO_P2P } from './config.js';
 import { World, islandPositions } from './world.js';
 import { GameClient } from './client.js';
 import { Host } from './host.js';
-import { createHostPeer, joinPeer } from './net.js';
+import { createHostPeer, joinPeer, randomCode } from './net.js';
+import { createRelayHost, joinRelay } from './relay.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
@@ -83,11 +84,18 @@ $('btn-create').addEventListener('click', async () => {
   audio.unlock(); const name = getName();
   ui.msg('title-msg', 'Création de la partie…'); $('btn-create').disabled = true; $('btn-join').disabled = true;
   try {
-    const api = await createHostPeer();
+    // Liaison directe (PeerJS) + relais de secours, en parallèle
+    let api = null, code = null;
+    const p2p = NO_P2P ? Promise.reject(new Error('p2p désactivé')) : createHostPeer();
+    api = await p2p.catch(() => null);
+    code = api ? api.code : randomCode();
     role = 'host';
     client = makeClient((m) => host.onClientMsg(0, m));
-    host = new Host(api.code, name, client, api);
-    client.id = 0; client.code = api.code;
+    host = new Host(code, name, client, api);
+    client.id = 0; client.code = code;
+    let relay = null;
+    try { relay = await createRelayHost(code, (conn) => host.onConn(conn)); host.extras.push(relay); } catch (e) { /* relais indisponible */ }
+    if (!api && !relay) { host = null; client = null; role = null; throw new Error('Impossible de créer la partie : serveurs de mise en relation injoignables'); }
     ui.msg('title-msg', '');
     host.sendLobby();
   } catch (e) { ui.msg('title-msg', '⚠️ ' + e.message, 'err'); }
@@ -100,7 +108,9 @@ $('btn-join').addEventListener('click', async () => {
   if (code.length !== CFG.CODE_LEN) { ui.msg('title-msg', 'Entre le code à 5 caractères', 'err'); return; }
   ui.msg('title-msg', 'Connexion…'); $('btn-create').disabled = true; $('btn-join').disabled = true;
   try {
-    const c = await joinPeer(code);
+    let c = null;
+    if (!NO_P2P) { try { c = await joinPeer(code); } catch (e) { ui.msg('title-msg', 'Liaison directe impossible, passage par le relais…'); } }
+    if (!c) c = await joinRelay(code);
     conn = c; role = 'guest';
     client = makeClient((m) => c.send(m));
     c.onmessage = (m) => client && client.onMessage(m);

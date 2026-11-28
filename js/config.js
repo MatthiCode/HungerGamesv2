@@ -37,6 +37,15 @@ export const URL_JOIN = q.get('join') ? q.get('join').toUpperCase().replace(/[^A
 //   { urls: 'turn:global.relay.metered.ca:443', username: '...', credential: '...' }
 export const TURN_SERVERS = [];
 
+// Relais de secours (brokers MQTT publics en WebSocket sécurisé). Utilisé automatiquement si le P2P échoue.
+// ?relay=ws://127.0.0.1:1884 pour tester ; ?nop2p=1 force le relais.
+export const RELAY_URLS = q.get('relay') ? [q.get('relay')] : [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+export const NO_P2P = !!q.get('nop2p');
+
 // Serveur de signalisation : par défaut le cloud public gratuit de PeerJS.
 // (Il ne sert qu'à mettre les joueurs en relation : ensuite tout passe en direct, en WebRTC.)
 export const PEER_OPTS = (() => {

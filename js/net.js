@@ -5,7 +5,7 @@ import { CFG, PEER_OPTS } from './config.js';
 
 const Peer = () => window.Peer;
 
-function randomCode() {
+export function randomCode() {
   let s = '';
   for (let i = 0; i < CFG.CODE_LEN; i++) s += CFG.CODE_CHARS[Math.floor(Math.random() * CFG.CODE_CHARS.length)];
   return s;
@@ -61,7 +61,7 @@ export function joinPeer(code) {
     const timer = setTimeout(() => {
       if (!signaled) fail('Serveur de mise en relation injoignable (réseau ou bloqueur de pub ?)');
       else fail('Hôte trouvé, mais la liaison directe n\'a pas pu s\'établir (état ' + ice + '). Les deux appareils sont probablement sur des réseaux différents (4G/5G, Wi-Fi invité) : essayez sur le même Wi-Fi.');
-    }, 25000);
+    }, 9000);
     peer.on('error', (err) => {
       if (err.type === 'peer-unavailable') fail('Aucune partie avec ce code (l\'hôte a-t-il bien créé la partie ?)');
       else if (!done) fail(err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' ? 'Serveur de mise en relation injoignable' : (err.message || err.type));
@@ -71,7 +71,7 @@ export function joinPeer(code) {
       const conn = peer.connect(CFG.PEER_PREFIX + code, { reliable: true, serialization: 'json' });
       const w = wrapConn(conn);
       w.peer = peer;
-      w.onclose = () => fail('Connexion refusée');
+      w.onclose = () => fail('Liaison directe fermée avant ouverture (état ' + ice + ')');
       w.onopen = () => { if (done) return; done = true; finish(); w.onclose = null; resolve(w); };
       // Suivi de l'état ICE pour un message d'erreur précis
       watch = setInterval(() => {
