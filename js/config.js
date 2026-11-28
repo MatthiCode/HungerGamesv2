@@ -32,6 +32,11 @@ export const PLAYER_COLORS = [
 
 export const URL_JOIN = q.get('join') ? q.get('join').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) : '';
 
+// Ajoute ici ton propre relais TURN (ex. compte gratuit sur metered.ca ou Cloudflare) pour que des joueurs
+// sur des réseaux différents (4G/5G, Wi-Fi invité…) puissent toujours se connecter. Exemple :
+//   { urls: 'turn:global.relay.metered.ca:443', username: '...', credential: '...' }
+export const TURN_SERVERS = [];
+
 // Serveur de signalisation : par défaut le cloud public gratuit de PeerJS.
 // (Il ne sert qu'à mettre les joueurs en relation : ensuite tout passe en direct, en WebRTC.)
 export const PEER_OPTS = (() => {
@@ -39,6 +44,7 @@ export const PEER_OPTS = (() => {
     debug: 0,
     config: {
       iceServers: [
+        ...TURN_SERVERS,
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:global.stun.twilio.com:3478' },

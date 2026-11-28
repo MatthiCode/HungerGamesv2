@@ -55,20 +55,33 @@ export function joinPeer(code) {
   return new Promise((resolve, reject) => {
     if (!Peer()) return reject(new Error('Bibliothèque réseau introuvable'));
     const peer = new (Peer())(PEER_OPTS);
-    let done = false;
-    const fail = (msg) => { if (done) return; done = true; clearTimeout(timer); try { peer.destroy(); } catch (e) {} reject(new Error(msg)); };
-    const timer = setTimeout(() => fail('Connexion impossible (code incorrect, ou réseau qui bloque le jeu en ligne)'), 15000);
+    let done = false, ice = '?', watch = null, signaled = false;
+    const finish = () => { clearTimeout(timer); clearInterval(watch); };
+    const fail = (msg) => { if (done) return; done = true; finish(); try { peer.destroy(); } catch (e) {} reject(new Error(msg)); };
+    const timer = setTimeout(() => {
+      if (!signaled) fail('Serveur de mise en relation injoignable (réseau ou bloqueur de pub ?)');
+      else fail('Hôte trouvé, mais la liaison directe n\'a pas pu s\'établir (état ' + ice + '). Les deux appareils sont probablement sur des réseaux différents (4G/5G, Wi-Fi invité) : essayez sur le même Wi-Fi.');
+    }, 25000);
     peer.on('error', (err) => {
-      if (err.type === 'peer-unavailable') fail('Aucune partie avec ce code');
+      if (err.type === 'peer-unavailable') fail('Aucune partie avec ce code (l\'hôte a-t-il bien créé la partie ?)');
       else if (!done) fail(err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' ? 'Serveur de mise en relation injoignable' : (err.message || err.type));
     });
     peer.on('open', () => {
+      signaled = true;
       const conn = peer.connect(CFG.PEER_PREFIX + code, { reliable: true, serialization: 'json' });
       const w = wrapConn(conn);
       w.peer = peer;
-      const prevClose = () => fail('Connexion refusée');
-      w.onclose = prevClose;
-      w.onopen = () => { if (done) return; done = true; clearTimeout(timer); w.onclose = null; resolve(w); };
+      w.onclose = () => fail('Connexion refusée');
+      w.onopen = () => { if (done) return; done = true; finish(); w.onclose = null; resolve(w); };
+      // Suivi de l'état ICE pour un message d'erreur précis
+      watch = setInterval(() => {
+        const pc = conn.peerConnection; if (!pc || pc._irWatched) return; pc._irWatched = true;
+        ice = pc.iceConnectionState;
+        pc.addEventListener('iceconnectionstatechange', () => {
+          ice = pc.iceConnectionState;
+          if (ice === 'failed') fail('La liaison directe avec l\'hôte a échoué (réseaux différents ou pare-feu). Essayez sur le même Wi-Fi.');
+        });
+      }, 100);
     });
   });
 }
